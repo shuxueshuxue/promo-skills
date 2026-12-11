@@ -1,5 +1,9 @@
 # 片场 (Studio) — changes
 
+## 0.11.5
+
+- On phones, project settings show the existing “Set up on a computer” notice for local image and voice configuration instead of offering controls that only work on a computer.
+
 ## 0.11.4
 
 - Market page: new screenshots of the current interface (a round with two writers on different models, points on a clip, the chat's projects) and a new main image; About (both languages) describes points on a clip and the project archive.
