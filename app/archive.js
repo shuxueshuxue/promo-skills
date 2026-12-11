@@ -23,38 +23,80 @@ function el(tag, props = {}, ...children) {
 }
 
 // ─── the projects: each table open live while it is listed, so what changes on it (a card, a point) shows here ─────
-const projects = new Map() // file id → { entry, f }
+const projects = new Map() // file id → listed row and its own live handle
+let closed = false
 let listed = false
 const time = (iso) => Date.parse(iso ?? '') || 0
 const inOrder = () => [...projects.values()].sort((a, b) => time(a.entry.createdAt) - time(b.entry.createdAt))
 
-// One listing at a time: the folder can change again while a listing still opens tables, and a table is opened once.
+// Read the directory in order, but do not make later directory changes wait for pending details.
 let listing = Promise.resolve()
 const list = () => (listing = listing.then(listOnce, listOnce))
 async function listOnce() {
+  if (closed) return
   const entries = (await window.gugu.files.list({ chat })).filter((entry) => entry.type !== 'folder' && entry.name?.endsWith(TABLE_SUFFIX))
+  if (closed) return
   const ids = new Set(entries.map((entry) => entry.id))
   for (const [id, project] of projects) {
     if (!ids.has(id)) {
-      project.f.close()
       projects.delete(id)
+      project.f?.close()
     }
   }
-  await Promise.all(entries.map(async (entry) => {
+  const toRead = []
+  for (const entry of entries) {
     const known = projects.get(entry.id)
     if (known) {
       known.entry = entry
-      return
+      if (known.failed) {
+        known.failed = false
+        toRead.push(known)
+      }
+    } else {
+      const project = { entry }
+      projects.set(entry.id, project)
+      toRead.push(project)
     }
-    const f = await window.gugu.files.open(entry)
-    // The same once-only fill the table does (model.js normalizeTable): a table from before 0.3.0 gets its lines.
-    if (normalizeTable(structuredClone(f.toJSON()))) f.transact(() => normalizeTable(f.data))
-    f.onChange(draw)
-    projects.set(entry.id, { entry, f })
-  }))
+  }
   listed = true
   draw()
+  for (const project of toRead) project.ready = readProject(project)
 }
+
+async function readProject(project) {
+  const id = project.entry.id
+  const current = () => projects.get(id) === project
+  let f
+  try {
+    f = await window.gugu.files.open(project.entry)
+    if (!current()) { f.close(); return }
+    // Keep the existing once-only fill of the table. Close the handle even if filling or subscribing fails.
+    if (normalizeTable(structuredClone(f.toJSON()))) f.transact(() => normalizeTable(f.data))
+    f.onChange(() => { if (current()) replaceProject(project) })
+    project.f = f
+  } catch {
+    f?.close()
+    if (!current()) return
+    project.failed = true
+  }
+  replaceProject(project)
+}
+
+function replaceProject(project) {
+  const previous = project.card
+  projectView(project)
+  const hadFocus = document.activeElement === previous
+  previous?.replaceWith(project.card)
+  if (hadFocus) project.card.focus()
+}
+
+window.addEventListener('pagehide', (event) => {
+  if (event?.persisted) return
+  closed = true
+  const open = [...projects.values()]
+  projects.clear()
+  for (const project of open) project.f?.close()
+})
 
 // ─── pictures: a project's cover is a picked card's picture, else its latest video — read once, and its element kept, so
 // a redraw (every change of any project) does not start a video over ─────────────────────────────────────────────────
@@ -90,20 +132,24 @@ function coverView(itemId, facts) {
 const nameOf = (id, data) => members.find((m) => m.id === id)?.name ?? data.names?.[id] ?? '已退群的成员'
 const pill = (text, tone = '') => el('span', { className: `pill ${tone}`, textContent: text })
 
-function projectView({ entry, f }) {
-  const data = f.toJSON()
-  const facts = projectFacts(data)
+function projectView(project) {
+  const { entry, f, failed } = project
+  const data = f?.toJSON() ?? {}
+  const facts = f && projectFacts(data)
   const by = data.lead ? leadLabel(nameOf(data.lead, data)) : entry.createdBy?.name ? `${entry.createdBy.name} 新建` : ''
+  const detail = !facts && el('small', { textContent: failed ? '工程详情读取失败' : '正在读取工程详情…' })
+  if (detail) detail.setAttribute('role', failed ? 'alert' : 'status')
   const updated = el('gugu-time')
   updated.setAttribute('datetime', entry.updatedAt ?? '')
   const avatar = el('gugu-avatar')
   avatar.setAttribute('size', 'xs')
   if (data.lead || entry.createdBy?.id) avatar.setAttribute('user', data.lead ?? entry.createdBy.id)
   const card = el('article', { className: 'card project', tabIndex: 0 },
-    coverView(facts.cover, facts),
+    facts ? coverView(facts.cover, facts) : el('div', { className: 'cover' }),
     el('div', { className: 'body' },
       el('h3', { textContent: projectName(entry.name) }),
       String(data.brief ?? '') ? el('span', { className: 'brief', textContent: String(data.brief) }) : null,
+      !facts ? el('span', { className: 'facts' }, detail) :
       el('span', { className: 'facts' },
         facts.picked ? pill(`${facts.picked.kind}${facts.picked.version > 1 ? ` v${facts.picked.version}` : ''} 已选`, 'ok') : null,
         facts.openPoints ? pill(`打点 ${facts.openPoints} 条待处理`, 'warn') : null,
@@ -111,6 +157,7 @@ function projectView({ entry, f }) {
         facts.cards ? pill(`${facts.cards} 张卡`) : null,
         !facts.rounds && !facts.materials ? pill('还没开轮') : null)),
     el('div', { className: 'who' }, avatar, el('small', { className: 'grow', textContent: by }), el('small', { className: 'muted' }, '更新于 ', updated)))
+  project.card = card
   card.dataset.key = entry.id
   card.onclick = (event) => event.target.closest('button') || open(entry)
   card.onkeydown = (event) => { if (event.key === 'Enter') open(entry) }
@@ -130,6 +177,7 @@ function open(entry) {
 }
 
 function draw() {
+  if (closed) return
   const all = inOrder()
   $('#arch-sub').textContent = listed ? `这个群的工程 · ${all.length} 个。打开一个进入它的卡桌；把视频拖到某个工程上，就加进那个工程。` : '正在读取工程…'
   const box = $('#projects')
@@ -204,6 +252,14 @@ $('#up-start').onclick = async () => {
     if (!target) throw new Error('这个工程已经不在了')
   } catch (error) {
     say(`没有上传：${error.message}`)
+    return
+  }
+  const submit = $('#up-start')
+  submit.disabled = true
+  try { await target.ready } finally { submit.disabled = false }
+  if (closed) return
+  if (projects.get(target.entry.id) !== target || !target.f) {
+    say('没有上传：工程已移除或详情读取失败')
     return
   }
   $('#upload-box').close()
