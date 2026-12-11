@@ -43,19 +43,24 @@ async function listOnce() {
       project.f?.close()
     }
   }
-  const added = []
+  const toRead = []
   for (const entry of entries) {
     const known = projects.get(entry.id)
-    if (known) known.entry = entry
-    else {
+    if (known) {
+      known.entry = entry
+      if (known.failed) {
+        known.failed = false
+        toRead.push(known)
+      }
+    } else {
       const project = { entry }
       projects.set(entry.id, project)
-      added.push(project)
+      toRead.push(project)
     }
   }
   listed = true
   draw()
-  for (const project of added) project.ready = readProject(project)
+  for (const project of toRead) project.ready = readProject(project)
 }
 
 async function readProject(project) {
