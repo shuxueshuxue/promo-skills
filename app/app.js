@@ -10,7 +10,7 @@
 // their own view, behind the gear.
 import { f, me, $, html, render } from '/_gugu/1/glue.js'
 import { KINDS, MATERIAL, TAGS, TRACKS, addRound, isMaterial, materialsOf, projectName, cardClass, checkLine, coverOf, drawHint, eventsOf, leadLabel, leadToWake, limitsOf, marksWords, money, roundCall, waitingRound, normalizeTable, openPoints, pickOfRound, pickOf, pointOn, roundsInOrder, slotOf, spendOf, timecode, timedNotes, parseTimecode, tracksInOrder, withBreaks } from './model.js'
-import { IMAGE_MODEL, SETTINGS_FILE, VOICES, parseSettings } from './settings.js'
+import { IMAGE_MODEL, SETTINGS_FILE, VOICES, hasLocalMediaProgram, parseSettings } from './settings.js'
 import { drawUploads, uploadInto } from './upload.js'
 
 const ctx = await window.gugu.getContext()
@@ -244,8 +244,7 @@ $('#back').onclick = () => showSettings(false)
 
 // ─── settings.json in this App's own data folder: the image key and model (the image tool reads them) and the writers
 // ticked by default — never in the shared table ──────────────────────────────────────────────────────────────────────
-// A device that runs no programs (the phone) has no callProgram: its writers' images come from a computer.
-const runsPrograms = typeof window.gugu.callProgram === 'function'
+const runsPrograms = hasLocalMediaProgram(window.gugu, ctx.capabilities)
 let settings = {}
 async function readSettings() {
   settings = parseSettings(await window.gugu.readData(SETTINGS_FILE))

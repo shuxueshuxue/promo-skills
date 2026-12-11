@@ -9,6 +9,11 @@ export const IMAGE_MODEL = 'openai/gpt-image-2.5-sunburst'
 export const VOICE_MODEL = 'x-ai/grok-voice-tts-1.0'
 export const VOICES = ['eve', 'ara', 'rex', 'sal', 'leo']
 
+// The phone exposes callProgram for a named computer, but this form configures the local program.
+export function hasLocalMediaProgram(host, capabilities) {
+  return typeof host.callProgram === 'function' && capabilities.includes('agents:tools')
+}
+
 export function parseSettings(text) {
   try {
     const value = JSON.parse(text ?? '')
