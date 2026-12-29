@@ -1,5 +1,9 @@
 # 片场 (Studio) — changes
 
+## 0.11.7
+
+- New icon.
+
 ## 0.11.6
 
 - The project archive lists projects immediately after reading the folder. Each project fills in its details separately; an unreadable project shows an error on its own card.
